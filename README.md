@@ -1,6 +1,8 @@
 # FreeNaps
 
-Application web mono-user (UI + backend) pour suivre les siestes de bebe, avec deploiement Docker simple pour NAS Synology (DS218+).
+Application web mono-user (UI + backend) pour suivre les siestes de bebe, avec deploiement Docker simple
+
+![Screenshot](screenshot-0.png)
 
 ## Fonctionnalites
 
@@ -8,13 +10,13 @@ Application web mono-user (UI + backend) pour suivre les siestes de bebe, avec d
 - Historique recent
 - Notes par sieste
 - Statistiques du jour (nombre, total, moyenne)
-- Configuration du prenom du bebe
+- Configuration du prenom du bébé
 - Persistance SQLite dans un volume Docker
 
 ## Stack
 
-- Backend: FastAPI
-- UI: Jinja2 + HTML/CSS + un peu de JavaScript
+- Backend: Python FastAPI
+- UI: Jinja2 + HTML/CSS + Vanilla JavaScript
 - Base: SQLite
 - Conteneurisation: Docker + docker-compose
 
