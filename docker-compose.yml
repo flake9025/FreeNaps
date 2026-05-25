@@ -1,0 +1,12 @@
+services:
+  freenaps:
+    build: .
+    container_name: freenaps
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_PATH=/data/freenaps.db
+    volumes:
+      - ./data:/data
+

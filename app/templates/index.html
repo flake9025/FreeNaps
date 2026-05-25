@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0e1f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>FreeNaps – {{ baby_name }}</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>😴</text></svg>" />
+  </head>
+  <body>
+    <div class="app">
+
+      <!-- Header -->
+      <header class="header">
+        <div class="logo">😴</div>
+        <h1>{{ baby_name }}</h1>
+        <p class="subtitle">Suivi complet au quotidien</p>
+      </header>
+
+      <!-- ═══════ PAGE: HOME ═══════ -->
+      <div id="page-home" class="page-section visible">
+
+        <!-- Hero prediction -->
+        {% if predictions %}
+          {% set top = predictions[0] %}
+          <section class="card hero-prediction {{ 'hero-overdue' if top.is_overdue }}">
+            <div class="hero-emoji">{{ top.emoji }}</div>
+            <div class="hero-label">
+              {% if top.is_overdue %}{{ top.label }} en retard{% else %}{{ top.label }} dans{% endif %}
+            </div>
+            <div class="hero-time">
+              {% if top.is_overdue %}-{% endif %}{{ top.delta_text }}
+            </div>
+            <div class="hero-sub">
+              {% if top.is_overdue %}Prévu vers {{ top.predicted_next_short }}{% else %}Vers {{ top.predicted_next_short }}{% endif %}
+            </div>
+            <div class="hero-stats">
+              {% for p in predictions[:3] %}
+              <div class="hero-stat">
+                <div class="hs-icon">{{ p.emoji }}</div>
+                <div class="hs-val">{{ p.predicted_next_short }}</div>
+                <div class="hs-lbl">{{ p.label }}</div>
+              </div>
+              {% endfor %}
+            </div>
+          </section>
+        {% else %}
+          <section class="card hero-prediction">
+            <div class="hero-emoji">🌙</div>
+            <div class="no-prediction">Enregistre quelques événements pour voir les prédictions ici</div>
+          </section>
+        {% endif %}
+
+        <!-- Active timers -->
+        {% set has_active = active.values() | select | list | length > 0 %}
+        {% if has_active %}
+        <section class="card active-timers-card">
+          <h2>⏱️ En cours</h2>
+          {% for etype, ev in active.items() %}
+            {% if ev %}
+            <div class="active-timer-row">
+              <span class="active-emoji">{{ ev.type_emoji }}</span>
+              <div class="active-info">
+                <strong>{{ ev.type_label }}</strong>
+                <span class="since">depuis {{ ev.started_at[11:16] }}</span>
+              </div>
+              <div class="timer" data-started="{{ ev.started_at }}">--:--</div>
+              <form method="post" action="/api/events/{{ etype }}/end" onsubmit="return submitAndRefresh(event)">
+                <button class="pill-btn danger" type="submit">Stop</button>
+              </form>
+            </div>
+            {% endif %}
+          {% endfor %}
+        </section>
+        {% endif %}
+
+        <!-- Today summary -->
+        <section class="card">
+          <h2>📊 Aujourd'hui · {{ summary.total_events }} événements</h2>
+          <div class="summary-grid">
+            {% for etype, s in summary.by_type.items() %}
+              {% if s.count > 0 %}
+              <div class="summary-chip">
+                <span>{{ s.emoji }}</span>
+                <strong>{{ s.count }}</strong>
+                {% if s.total_duration_text %}<span class="chip-dur">{{ s.total_duration_text }}</span>{% endif %}
+              </div>
+              {% endif %}
+            {% endfor %}
+            {% if summary.total_events == 0 %}
+            <div class="empty"><div class="icon">📝</div><p>Rien enregistré aujourd'hui</p></div>
+            {% endif %}
+          </div>
+        </section>
+
+        <!-- Timeline -->
+        <section class="card">
+          <h2>📋 Historique récent</h2>
+          {% if events %}
+          <ul class="history-list">
+            {% for ev in events[:20] %}
+            <li class="history-item">
+              <div class="history-icon {{ 'active' if not ev.ended_at and event_types.get(ev.type, {}).get('has_duration') else 'done' }}">
+                {{ ev.type_emoji }}
+              </div>
+              <div class="history-details">
+                <div class="time">
+                  {{ ev.type_label }} · {{ ev.started_at[11:16] }}
+                  {% if ev.ended_at and ev.ended_at != ev.started_at %} → {{ ev.ended_at[11:16] }}{% endif %}
+                </div>
+                <div class="meta">
+                  {{ ev.started_at[:10] }}
+                  {% if ev.note %} · {{ ev.note }}{% endif %}
+                  {% for k, v in ev.data.items() %} · {{ k }}: {{ v }}{% endfor %}
+                </div>
+              </div>
+              <div class="history-right">
+                <div class="history-duration {{ 'ongoing' if ev.duration_text == 'en cours' }}">{{ ev.duration_text }}</div>
+                <form method="post" action="/api/events/{{ ev.id }}/delete" onsubmit="return confirmDelete(event)">
+                  <button class="del-btn" type="submit" title="Supprimer">✕</button>
+                </form>
+              </div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <div class="empty"><div class="icon">🛏️</div><p>Aucun événement</p></div>
+          {% endif %}
+        </section>
+      </div>
+
+      <!-- ═══════ PAGE: ADD (actions grid) ═══════ -->
+      <div id="page-add" class="page-section">
+        <section class="card">
+          <h2>➕ Nouvel événement</h2>
+          <div class="actions-grid">
+            {% for etype, meta in event_types.items() %}
+            <button
+              class="action-tile tile-{{ etype }} {{ 'active-tile' if active.get(etype) }}"
+              onclick="openModal('{{ etype }}')"
+              {% if active.get(etype) %}disabled{% endif %}
+            >
+              <div class="tile-icon-wrap">{{ meta.emoji }}</div>
+              <span class="tile-label">{{ meta.label }}</span>
+              {% set last_of_type = events | selectattr('type', 'equalto', etype) | list %}
+              {% if last_of_type %}
+                <span class="tile-ago">Il y a {{ last_of_type[0].ago_text }}</span>
+              {% endif %}
+            </button>
+            {% endfor %}
+          </div>
+        </section>
+      </div>
+
+      <!-- ═══════ PAGE: PREDICTIONS ═══════ -->
+      <div id="page-stats" class="page-section">
+        <section class="card">
+          <h2>🔮 Prédictions & rythmes</h2>
+          {% if predictions %}
+          <ul class="prediction-list">
+            {% for p in predictions %}
+            <li class="prediction-item {{ 'overdue' if p.is_overdue }}">
+              <span class="pred-emoji">{{ p.emoji }}</span>
+              <div class="pred-details">
+                <div class="pred-label">{{ p.label }}</div>
+                <div class="pred-meta">
+                  Dernier : {{ p.last_at_short }}
+                  · Rythme : {{ p.avg_interval_text }}
+                  {% if p.avg_duration_text %} · Durée moy. : {{ p.avg_duration_text }}{% endif %}
+                </div>
+              </div>
+              <div class="pred-next">
+                {% if p.is_overdue %}
+                  <span class="pred-overdue-badge">En retard</span>
+                  <span class="pred-time">{{ p.delta_text }}</span>
+                {% else %}
+                  <span class="pred-eta">dans {{ p.delta_text }}</span>
+                  <span class="pred-time">≈ {{ p.predicted_next_short }}</span>
+                {% endif %}
+              </div>
+            </li>
+            {% endfor %}
+          </ul>
+          <p class="pred-note">Basé sur les 7 derniers jours</p>
+          {% else %}
+          <div class="empty"><div class="icon">📈</div><p>Pas assez de données pour prédire (min. 3 événements du même type)</p></div>
+          {% endif %}
+        </section>
+
+        <!-- Settings -->
+        <section class="card">
+          <h2>⚙️ Préférences</h2>
+          <form class="settings-form" method="post" action="/api/settings" onsubmit="return submitAndRefresh(event)">
+            <input class="settings-input" type="text" name="baby_name" value="{{ baby_name }}" placeholder="Prénom du bébé" maxlength="60" />
+            <button class="settings-btn" type="submit">OK</button>
+          </form>
+        </section>
+      </div>
+
+    </div>
+
+    <!-- ═══ Bottom navigation ═══ -->
+    <nav class="bottom-nav">
+      <div class="bottom-nav-inner">
+        <button class="nav-item active" data-page="page-home" onclick="switchPage(this)">
+          <span class="nav-icon">🏠</span>
+          <span>Accueil</span>
+        </button>
+        <button class="nav-item" data-page="page-add" onclick="switchPage(this)">
+          <span class="nav-icon">📋</span>
+          <span>Journal</span>
+        </button>
+        <button class="nav-add" onclick="openQuickAdd()">+</button>
+        <button class="nav-item" data-page="page-stats" onclick="switchPage(this)">
+          <span class="nav-icon">📊</span>
+          <span>Stats</span>
+        </button>
+        <button class="nav-item" data-page="page-stats" onclick="switchPage(this)">
+          <span class="nav-icon">⚙️</span>
+          <span>Réglages</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- ═══ Modal (bottom-sheet style) ═══ -->
+    <div id="modal" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeModal()">
+      <div class="modal-card">
+        <div class="modal-handle"></div>
+        <div class="modal-header">
+          <span id="modal-emoji" class="modal-emoji"></span>
+          <h3 id="modal-title"></h3>
+          <button class="modal-close" onclick="closeModal()">✕</button>
+        </div>
+        <form id="modal-form" method="post" action="/api/events/start" onsubmit="return submitAndRefresh(event)">
+          <input type="hidden" name="event_type" id="modal-type" />
+
+          <div id="fields-diaper" class="modal-fields" style="display:none">
+            <label class="field-label">Type de couche</label>
+            <div class="radio-group">
+              <label class="radio-pill"><input type="radio" name="diaper_kind" value="pipi" checked /> 💧 Pipi</label>
+              <label class="radio-pill"><input type="radio" name="diaper_kind" value="caca" /> 💩 Caca</label>
+              <label class="radio-pill"><input type="radio" name="diaper_kind" value="mixte" /> 💧💩 Mixte</label>
+            </div>
+          </div>
+
+          <div id="fields-bottle" class="modal-fields" style="display:none">
+            <label class="field-label">Quantité (ml)</label>
+            <input class="modal-input" type="number" name="quantity_ml" placeholder="120" min="0" max="500" />
+            <label class="field-label">Type</label>
+            <div class="radio-group">
+              <label class="radio-pill"><input type="radio" name="milk_type" value="maternel" checked /> 🤱 Maternel</label>
+              <label class="radio-pill"><input type="radio" name="milk_type" value="artificiel" /> 🍼 Artificiel</label>
+            </div>
+          </div>
+
+          <div id="fields-breastfeeding" class="modal-fields" style="display:none">
+            <label class="field-label">Côté</label>
+            <div class="radio-group">
+              <label class="radio-pill"><input type="radio" name="side" value="gauche" checked /> ◀️ Gauche</label>
+              <label class="radio-pill"><input type="radio" name="side" value="droit" /> ▶️ Droit</label>
+              <label class="radio-pill"><input type="radio" name="side" value="les deux" /> ↔️ Les deux</label>
+            </div>
+          </div>
+
+          <div id="fields-pumping" class="modal-fields" style="display:none">
+            <label class="field-label">Quantité (ml)</label>
+            <input class="modal-input" type="number" name="pump_ml" placeholder="80" min="0" max="500" />
+          </div>
+
+          <div id="fields-temperature" class="modal-fields" style="display:none">
+            <label class="field-label">Température (°C)</label>
+            <input class="modal-input" type="number" name="temp_value" placeholder="37.0" min="34" max="43" step="0.1" />
+          </div>
+
+          <div id="fields-medication" class="modal-fields" style="display:none">
+            <label class="field-label">Médicament</label>
+            <input class="modal-input" type="text" name="med_name" placeholder="Doliprane" maxlength="80" />
+            <label class="field-label">Dosage</label>
+            <input class="modal-input" type="text" name="med_dosage" placeholder="2.5 ml" maxlength="40" />
+          </div>
+
+          <div id="fields-solid_food" class="modal-fields" style="display:none">
+            <label class="field-label">Aliment</label>
+            <input class="modal-input" type="text" name="food_desc" placeholder="Purée de carottes" maxlength="120" />
+          </div>
+
+          <input type="hidden" name="extra" id="modal-extra" value="{}" />
+
+          <label class="field-label">Note</label>
+          <input class="modal-input" type="text" name="note" placeholder="Note optionnelle…" maxlength="120" />
+
+          <button class="nap-btn start" type="submit" style="margin-top:16px">
+            <span class="icon" id="modal-submit-icon">✓</span>
+            <span id="modal-submit-label">Enregistrer</span>
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <script>
+      /* ── Navigation ── */
+      function switchPage(btn) {
+        document.querySelectorAll('.page-section').forEach(p => p.classList.remove('visible'));
+        document.getElementById(btn.dataset.page).classList.add('visible');
+        document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+        btn.classList.add('active');
+      }
+
+      function openQuickAdd() {
+        // switch to Add page, then open first available tile
+        const addBtn = document.querySelector('[data-page="page-add"]');
+        switchPage(addBtn);
+      }
+
+      /* ── Modal ── */
+      const typesMeta = {{ event_types | tojson }};
+      const fieldsMap = {
+        diaper: 'fields-diaper', bottle: 'fields-bottle',
+        breastfeeding: 'fields-breastfeeding', pumping: 'fields-pumping',
+        temperature: 'fields-temperature', medication: 'fields-medication',
+        solid_food: 'fields-solid_food',
+      };
+
+      function openModal(type) {
+        const meta = typesMeta[type];
+        document.getElementById('modal').style.display = 'flex';
+        document.getElementById('modal-emoji').textContent = meta.emoji;
+        document.getElementById('modal-title').textContent = meta.label;
+        document.getElementById('modal-type').value = type;
+
+        Object.values(fieldsMap).forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.style.display = 'none';
+        });
+        if (fieldsMap[type]) document.getElementById(fieldsMap[type]).style.display = 'block';
+
+        document.getElementById('modal-submit-label').textContent = meta.has_duration ? 'Démarrer' : 'Enregistrer';
+        document.getElementById('modal-submit-icon').textContent = meta.has_duration ? '▶️' : '✓';
+      }
+
+      function closeModal() {
+        document.getElementById('modal').style.display = 'none';
+        document.getElementById('modal-form').reset();
+      }
+
+      /* Collect extra JSON */
+      document.getElementById('modal-form').addEventListener('submit', function() {
+        const type = document.getElementById('modal-type').value;
+        const extra = {};
+        if (type === 'diaper') {
+          const c = document.querySelector('input[name="diaper_kind"]:checked');
+          if (c) extra.type_couche = c.value;
+        } else if (type === 'bottle') {
+          const q = document.querySelector('input[name="quantity_ml"]');
+          if (q && q.value) extra.quantite_ml = parseInt(q.value);
+          const m = document.querySelector('input[name="milk_type"]:checked');
+          if (m) extra.type_lait = m.value;
+        } else if (type === 'breastfeeding') {
+          const s = document.querySelector('input[name="side"]:checked');
+          if (s) extra.cote = s.value;
+        } else if (type === 'pumping') {
+          const q = document.querySelector('input[name="pump_ml"]');
+          if (q && q.value) extra.quantite_ml = parseInt(q.value);
+        } else if (type === 'temperature') {
+          const t = document.querySelector('input[name="temp_value"]');
+          if (t && t.value) extra.temperature = parseFloat(t.value);
+        } else if (type === 'medication') {
+          const n = document.querySelector('input[name="med_name"]');
+          const d = document.querySelector('input[name="med_dosage"]');
+          if (n && n.value) extra.medicament = n.value;
+          if (d && d.value) extra.dosage = d.value;
+        } else if (type === 'solid_food') {
+          const d = document.querySelector('input[name="food_desc"]');
+          if (d && d.value) extra.aliment = d.value;
+        }
+        document.getElementById('modal-extra').value = JSON.stringify(extra);
+      });
+
+      /* ── AJAX ── */
+      async function submitAndRefresh(event) {
+        event.preventDefault();
+        const form = event.target;
+        const body = new FormData(form);
+        const btn = form.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        const response = await fetch(form.action, { method: 'POST', body });
+        if (!response.ok) {
+          const payload = await response.json().catch(() => ({}));
+          alert(payload.detail || 'Erreur');
+          if (btn) btn.disabled = false;
+          return false;
+        }
+        window.location.reload();
+        return false;
+      }
+
+      function confirmDelete(event) {
+        if (!confirm('Supprimer cet événement ?')) { event.preventDefault(); return false; }
+        return submitAndRefresh(event);
+      }
+
+      /* ── Live timers ── */
+      function updateTimers() {
+        document.querySelectorAll('.timer[data-started]').forEach(el => {
+          const started = new Date(el.dataset.started);
+          const diff = Math.max(0, Math.floor((Date.now() - started.getTime()) / 1000));
+          const h = String(Math.floor(diff / 3600)).padStart(2, '0');
+          const m = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
+          const s = String(diff % 60).padStart(2, '0');
+          el.textContent = h + ':' + m + ':' + s;
+        });
+      }
+      updateTimers();
+      setInterval(updateTimers, 1000);
+    </script>
+  </body>
+</html>

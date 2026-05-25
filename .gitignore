@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+
+/.idea/copilotDiffState.xml
+/.idea/FreeNaps.iml
+/.idea/misc.xml
+/.idea/modules.xml
+/.idea/vcs.xml
