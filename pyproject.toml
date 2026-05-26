@@ -1,0 +1,10 @@
+[project]
+name = "freenaps"
+version = "1.0.0"
+description = "Baby tracker – naps, feeds, diapers & more"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
